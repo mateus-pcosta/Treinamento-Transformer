@@ -1,18 +1,21 @@
 import math
+
 import torch
+import torch.nn as nn
 
 
-class EmbeddingTable:
+class EmbeddingTable(nn.Module):
     # mapeia IDs de tokens para vetores de d_model dimensões
-    # escala 1/sqrt(d_model) mantém a variância dos embeddings estável
-    def __init__(self, vocab_size: int, d_model: int, seed: int = 42) -> None:
-        g = torch.Generator()
-        g.manual_seed(seed)
-        self.table = torch.randn(vocab_size, d_model, generator=g) * math.sqrt(1.0 / d_model)
+    # escala por sqrt(d_model) conforme o paper original (Vaswani et al., 2017)
 
-    def lookup(self, token_ids: list[int]) -> torch.Tensor:
-        idx = torch.tensor(token_ids, dtype=torch.long)
-        return self.table[idx].unsqueeze(0)  # [1, seq_len, d_model]
+    def __init__(self, vocab_size: int, d_model: int) -> None:
+        super().__init__()
+        self.scale     = math.sqrt(d_model)
+        self.embedding = nn.Embedding(vocab_size, d_model, padding_idx=0)
+
+    def forward(self, token_ids: torch.Tensor) -> torch.Tensor:
+        # token_ids: [batch, seq_len]  ->  saída: [batch, seq_len, d_model]
+        return self.embedding(token_ids) * self.scale
 
 
 def positional_encoding(seq_len: int, d_model: int) -> torch.Tensor:

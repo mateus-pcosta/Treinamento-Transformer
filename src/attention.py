@@ -1,5 +1,7 @@
 import math
+
 import torch
+import torch.nn as nn
 
 
 def scaled_dot_product_attention(
@@ -27,41 +29,44 @@ def create_causal_mask(seq_len: int) -> torch.Tensor:
     return torch.triu(torch.full((seq_len, seq_len), float("-inf")), diagonal=1)
 
 
-class SelfAttention:
-    def __init__(self, d_model: int, seed: int = 0) -> None:
-        g = torch.Generator()
-        g.manual_seed(seed)
-        scale = math.sqrt(2.0 / d_model)
-        self.W_Q = torch.randn(d_model, d_model, generator=g) * scale
-        self.W_K = torch.randn(d_model, d_model, generator=g) * scale
-        self.W_V = torch.randn(d_model, d_model, generator=g) * scale
+class MultiHeadAttention(nn.Module):
+    # atenção multi-cabeça conforme Vaswani et al. (2017)
+    # cobre self-attention (Q=K=V=X) e cross-attention (Q=decoder, K=V=encoder)
 
-    def forward(
-        self, X: torch.Tensor, mask: torch.Tensor | None = None
-    ) -> torch.Tensor:
-        Q = X @ self.W_Q
-        K = X @ self.W_K
-        V = X @ self.W_V
-        return scaled_dot_product_attention(Q, K, V, mask)
+    def __init__(self, d_model: int, n_heads: int) -> None:
+        super().__init__()
+        assert d_model % n_heads == 0, "d_model deve ser divisível por n_heads"
+        self.n_heads = n_heads
+        self.d_k     = d_model // n_heads
 
-
-class CrossAttention:
-    # Q vem do estado do decoder; K e V vêm da saída do encoder
-    def __init__(self, d_model: int, seed: int = 0) -> None:
-        g = torch.Generator()
-        g.manual_seed(seed)
-        scale = math.sqrt(2.0 / d_model)
-        self.W_Q = torch.randn(d_model, d_model, generator=g) * scale
-        self.W_K = torch.randn(d_model, d_model, generator=g) * scale
-        self.W_V = torch.randn(d_model, d_model, generator=g) * scale
+        # projeções lineares sem bias (paper original)
+        self.W_Q = nn.Linear(d_model, d_model, bias=False)
+        self.W_K = nn.Linear(d_model, d_model, bias=False)
+        self.W_V = nn.Linear(d_model, d_model, bias=False)
+        self.W_O = nn.Linear(d_model, d_model, bias=False)
 
     def forward(
         self,
-        decoder_state: torch.Tensor,  # [batch, seq_dec, d_model]
-        encoder_out: torch.Tensor,    # [batch, seq_enc, d_model]
+        Q_in: torch.Tensor,           # [batch, seq_q, d_model]
+        K_in: torch.Tensor,           # [batch, seq_k, d_model]
+        V_in: torch.Tensor,           # [batch, seq_k, d_model]
+        mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        Q = decoder_state @ self.W_Q
-        K = encoder_out   @ self.W_K
-        V = encoder_out   @ self.W_V
-        # sem máscara: o decoder enxerga todos os tokens do encoder
-        return scaled_dot_product_attention(Q, K, V, mask=None)
+        batch = Q_in.shape[0]
+        seq_q = Q_in.shape[1]
+        seq_k = K_in.shape[1]
+
+        def split_heads(x: torch.Tensor, seq: int) -> torch.Tensor:
+            # [batch, seq, d_model] -> [batch, n_heads, seq, d_k]
+            return x.view(batch, seq, self.n_heads, self.d_k).transpose(1, 2)
+
+        Q = split_heads(self.W_Q(Q_in), seq_q)
+        K = split_heads(self.W_K(K_in), seq_k)
+        V = split_heads(self.W_V(V_in), seq_k)
+
+        # atenção escalada — máscara causal ou None
+        context = scaled_dot_product_attention(Q, K, V, mask)
+
+        # [batch, n_heads, seq_q, d_k] -> [batch, seq_q, d_model]
+        context = context.transpose(1, 2).contiguous().view(batch, seq_q, -1)
+        return self.W_O(context)
