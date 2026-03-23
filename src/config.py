@@ -1,34 +1,23 @@
-# Hiperparâmetros e vocabulário do Transformer Completo
+# Hiperparâmetros do Transformer (Treinamento Fim-a-Fim)
 
-# Dimensões do modelo
-D_MODEL: int = 64          # dimensão dos embeddings e das projeções internas
-D_FF: int = 256            # expansão interna da FFN (4 × D_MODEL)
-N_LAYERS: int = 2          # número de blocos empilhados (encoder e decoder)
-MAX_STEPS: int = 15        # limite máximo do loop auto-regressivo
+# Dimensões do modelo (ajustadas para treinamento em CPU / Colab gratuito)
+D_MODEL: int        = 128
+N_HEADS: int        = 4           # d_k = D_MODEL // N_HEADS = 32
+D_FF: int           = 512         # 4 × D_MODEL
+N_LAYERS: int       = 2
+MAX_SEQ_LEN: int    = 64
 LAYER_NORM_EPS: float = 1e-6
 
-# Frase de entrada (encoder) — toy sequence
-SRC_SENTENCE: str = "thinking machines"
+# Tokens especiais (fixos no vocabulário compacto)
+PAD_TOKEN_ID:   int = 0
+START_TOKEN_ID: int = 1
+EOS_TOKEN_ID:   int = 2
 
-# Vocabulário compartilhado (encoder + decoder)
-VOCAB: dict[str, int] = {
-    "<PAD>":        0,
-    "<START>":      1,
-    "<EOS>":        2,
-    "thinking":     3,
-    "machines":     4,
-    "pensando":     5,
-    "maquinas":     6,
-    "inteligentes": 7,
-    "sao":          8,
-    "as":           9,
-    "do":           10,
-    "futuro":       11,
-}
+# Treinamento
+BATCH_SIZE:        int   = 16
+NUM_EPOCHS:        int   = 15
+LEARNING_RATE:     float = 1e-4
+MAX_TRAIN_SAMPLES: int   = 1000
 
-ID_TO_WORD: dict[int, str] = {v: k for k, v in VOCAB.items()}
-VOCAB_SIZE: int = len(VOCAB)
-
-START_TOKEN_ID: int = VOCAB["<START>"]
-EOS_TOKEN_ID: int   = VOCAB["<EOS>"]
-PAD_TOKEN_ID: int   = VOCAB["<PAD>"]
+# Inferência auto-regressiva
+MAX_STEPS: int = 50
