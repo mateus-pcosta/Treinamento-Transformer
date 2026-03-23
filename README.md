@@ -1,19 +1,22 @@
-# O Transformer Completo "From Scratch"
+# Transformer Encoder-Decoder — Treinamento Fim-a-Fim
 
-Implementação da arquitetura completa Encoder-Decoder do Transformer usando PyTorch puro (sem APIs de alto nível como `nn.MultiheadAttention`).
+Implementação completa da arquitetura Encoder-Decoder do Transformer com pipeline de treinamento real usando PyTorch e Hugging Face.
 
 ## Estrutura
 
 ```
 src/
-  config.py       → hiperparâmetros e vocabulário
-  attention.py    → scaled_dot_product_attention, SelfAttention, CrossAttention, máscara causal
-  ffn.py          → FeedForward, layer_norm
-  layers.py       → EmbeddingTable, positional_encoding
-  encoder.py      → EncoderBlock, TransformerEncoder
-  decoder.py      → DecoderBlock, TransformerDecoder
-  transformer.py  → Transformer (Encoder + Decoder integrados)
-main.py           → inferência auto-regressiva com "Thinking Machines"
+  config.py      → hiperparâmetros do modelo e do treinamento
+  attention.py   → scaled_dot_product_attention, MultiHeadAttention, máscara causal
+  ffn.py         → FeedForward (nn.Module)
+  layers.py      → EmbeddingTable (nn.Embedding escalado), positional_encoding
+  encoder.py     → EncoderBlock, TransformerEncoder (nn.Module)
+  decoder.py     → DecoderBlock, TransformerDecoder (nn.Module)
+  transformer.py → Transformer completo: forward() para treino, encode/decode_step para inferência
+  dataset.py     → carregamento do Hugging Face, tokenização compacta, DataLoader
+  train.py       → training loop com CrossEntropyLoss e Adam
+  inference.py   → loop auto-regressivo e overfitting test
+main.py          → orquestra Tarefa 1→4
 ```
 
 ## Como executar
@@ -23,35 +26,44 @@ pip install -r requirements.txt
 python main.py
 ```
 
-## Fluxo da arquitetura
+## Fluxo do modelo
 
 ### Encoder
 ```
-X (embedding + PE) → [SelfAttention → Add&Norm → FFN → Add&Norm] × N → Z
+src (IDs) → EmbeddingTable + PE → [MultiHeadSelfAttn → Add&Norm → FFN → Add&Norm] × N → Z
 ```
 
-### Decoder
+### Decoder (treinamento — teacher forcing)
 ```
-Y (embedding + PE) → [MaskedSelfAttention → Add&Norm → CrossAttention → Add&Norm → FFN → Add&Norm] × N → Linear → Softmax → probs
+tgt_in (IDs deslocados) → Embedding + PE →
+  [MaskedSelfAttn → Add&Norm → CrossAttn(Z) → Add&Norm → FFN → Add&Norm] × N →
+  Linear → logits [batch, seq, vocab_size]
 ```
 
-### Loop Auto-Regressivo
+### Decoder (inferência — loop auto-regressivo)
 ```
-encoder_out = encode("thinking machines")
-decoder_input = [<START>]
+encoder_out = encode(src)
+tokens = [<START>]
 while True:
-    probs = decode(decoder_input, encoder_out)
-    next_token = argmax(probs)
-    decoder_input.append(next_token)
-    if next_token == <EOS>: break
+    logits = decode_step(tokens, encoder_out)   # [vocab_size]
+    next   = argmax(logits)
+    tokens.append(next)
+    if next == <EOS>: break
 ```
 
 ## Decisões de implementação
 
-- **scaled_dot_product_attention(Q, K, V, mask)**: escala por `sqrt(d_k)` evita que o produto escalar cresça e sature o softmax.
-- **Máscara causal**: triangular superior com `-inf`; após o softmax, esses valores viram 0 exato — o token i nunca enxerga j > i.
-- **CrossAttention**: Q vem do decoder (o que foi gerado até agora), K e V vêm do encoder (memória da entrada). Sem máscara causal.
-- **Add & Norm**: `LayerNorm(x + Sublayer(x))` — a conexão residual preserva o gradiente; a LayerNorm estabiliza a escala dos ativações.
-- **FFN**: expansão `d_model → d_ff` (×4) com ReLU seguida de projeção `d_ff → d_model`. Captura não-linearidades por token independentemente.
-- **Positional Encoding**: sinusoidal (`sin`/`cos`) conforme Vaswani et al. (2017) — injetado na entrada do encoder e do decoder.
-- **Greedy decoding**: a cada passo, escolhe `argmax(softmax(logits))`. O loop termina ao gerar `<EOS>` ou atingir o limite de passos.
+- **MultiHeadAttention**: projeções `W_Q`, `W_K`, `W_V`, `W_O` como `nn.Linear` — cobre self-attention e cross-attention com a mesma classe.
+- **Vocabulário compacto**: o tokenizador `bert-base-multilingual-cased` é usado para codificar os pares en↔de; apenas os IDs presentes no subset de 1.000 frases são mantidos (IDs 0/1/2 reservados para PAD/START/EOS).
+- **Teacher forcing**: durante o treino, o decoder recebe `tgt_in = [START, tok1…tokN]` e compara com `tgt_out = [tok1…tokN, EOS]`.
+- **CrossEntropyLoss com ignore_index=0**: tokens de padding não penalizam a rede.
+- **Adam**: otimizador conforme o paper original (Vaswani et al., 2017), `lr=1e-4`.
+- **Overfitting test**: técnica clássica de debugging — força o modelo a memorizar uma única frase do treino para provar que os gradientes fluem corretamente.
+
+## Ferramentas utilizadas
+
+| Ferramenta | Uso |
+|---|---|
+| `datasets` (Hugging Face) | Carregamento do dataset `bentrevett/multi30k` |
+| `transformers` (Hugging Face) | Tokenizador `bert-base-multilingual-cased` |
+| `torch` (PyTorch) | Arquitetura do modelo, autograd, Adam |
