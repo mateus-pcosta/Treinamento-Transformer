@@ -16,7 +16,7 @@ src/
   dataset.py     → carregamento do Hugging Face, tokenização compacta, DataLoader
   train.py       → training loop com CrossEntropyLoss e Adam
   inference.py   → loop auto-regressivo e overfitting test
-main.py          → orquestra Tarefa 1→4
+main.py          
 ```
 
 ## Como executar
